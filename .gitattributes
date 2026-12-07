@@ -1,0 +1,5 @@
+# Los .bat se guardan normalizados (LF) en el repo y se hacen checkout con CRLF,
+# que es lo que espera cmd.exe. Sin esto el archivo queda como -text en el indice
+# y cualquier edicion aparece como un diff de todo el archivo.
+*.bat text eol=crlf
+*.cmd text eol=crlf

@@ -3,7 +3,7 @@ REM Registrar/Anular registro de AlphaPOS.VposConnector.dll (COM)
 REM Uso: register_dll.bat [install|uninstall]
 
 SETLOCAL
-n:: Ruta del proyecto (carpeta donde reside este .bat)
+:: Ruta del proyecto (carpeta donde reside este .bat)
 SET "PROJDIR=%~dp0"
 SET "DLL=%PROJDIR%bin\Release\net48\AlphaPOS.VposConnector.dll"
 SET "REGASM=%windir%\Microsoft.NET\Framework\v4.0.30319\RegAsm.exe"
