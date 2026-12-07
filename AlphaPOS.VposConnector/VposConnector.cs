@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -77,6 +78,14 @@ namespace AlphaPOS.VposConnector
         public void SetTimeout(int ms)
         {
             _service.SetTimeout(ms);
+        }
+
+        public string GetVersion()
+        {
+            var attribute = typeof(VposConnector).Assembly
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>();
+
+            return attribute != null ? attribute.InformationalVersion : string.Empty;
         }
 
         public int TestConnection()
