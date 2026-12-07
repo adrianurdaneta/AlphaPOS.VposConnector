@@ -22,7 +22,7 @@ Componentes:
 - Content-Type: `application/json`.
 - Timeout inicial: `120000` ms.
 
-Cada operación de negocio construye un JSON con `accion` y los parámetros correspondientes. La respuesta se conserva completa en `LastRawResponse` y se interpreta para establecer el código y estado simplificados.
+Cada operación de negocio construye un JSON con `accion` y los parámetros correspondientes. Los montos de las operaciones de pago y verificación viajan en **centavos** como string: `100.00` se envía como `"montoTransaccion":"10000"`, y los montos de la respuesta se dividen por 100 al exponerse en `LastMonto*`. La respuesta se conserva completa en `LastRawResponse` y se interpreta para establecer el código y estado simplificados.
 
 ## Acciones implementadas
 
@@ -61,7 +61,16 @@ dotnet test AlphaPOS.VposConnector.Tests\AlphaPOS.VposConnector.Tests.csproj --n
 
 ## Compatibilidad COM
 
-La clase usa ProgId `AlphaPOS.VposConnector`, GUID de clase fijo y `ClassInterfaceType.AutoDual`. Los cambios de firmas o tipos de retorno requieren especial cuidado porque pueden romper consumidores VFP existentes. Consulte `REVISION_2026-08-27.md` antes de distribuir cambios.
+La clase usa ProgId `AlphaPOS.VposConnector`, GUID de clase fijo y `ClassInterfaceType.AutoDual`. Los cambios de firmas o tipos de retorno requieren especial cuidado porque pueden romper consumidores VFP existentes.
+
+`AssemblyVersion` está fijado en `0.0.0.0` a propósito: cada terminal guarda esa
+identidad en `InprocServer32\Assembly` al registrarse, y subirla invalidaría la
+registración ya desplegada. La versión visible vive en `AssemblyFileVersion`
+(propiedades del archivo) y `AssemblyInformationalVersion`, que es lo que retorna
+`GetVersion()`. Un test de `AlphaPOS.VposConnector.Tests` fija ambas invariantes.
+
+El registro por usuario sin administrador lo hace `tools/registrar_com_usuario.ps1`;
+ver `README.md` para el flujo de despliegue.
 
 ## Límites operativos
 
