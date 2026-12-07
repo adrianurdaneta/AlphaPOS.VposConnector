@@ -34,8 +34,9 @@
     HKCU para que no queden dos clases compitiendo por el mismo ProgId.
 
 .PARAMETER Verify
-    No modifica nada: informa si la registracion actual apunta al DLL indicado
-    con el mismo CLSID. Sale con codigo 1 si no coincide.
+    No modifica nada: compara la entrada InprocServer32 registrada (CLSID, CodeBase,
+    Class, Assembly y RuntimeVersion) contra el DLL indicado. Sale con codigo 1 si algo
+    no coincide.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File registrar_com_usuario.ps1
@@ -63,7 +64,13 @@ $RuntimeVersion = "v4.0.30319"
 function Write-InprocServer32 {
     param([string]$KeyPath, [string]$DefaultValue, [hashtable]$Values)
 
-    Ensure-Key -Path $KeyPath -DefaultValue $DefaultValue
+    if ([string]::IsNullOrEmpty($DefaultValue)) {
+        Ensure-Key -Path $KeyPath
+    }
+    else {
+        Ensure-Key -Path $KeyPath -DefaultValue $DefaultValue
+    }
+
     foreach ($name in $Values.Keys) {
         Set-ItemProperty -Path $KeyPath -Name $name -Value $Values[$name]
     }
@@ -138,6 +145,15 @@ function Read-ConnectorIdentity {
     if (-not $clsidFromMetadata) {
         $clsidFromMetadata = "{" + ([Guid]::Parse($DeclaredClsid)).ToString().ToUpper() + "}"
     }
+    else {
+        # El GuidAttribute sale del binario: se valida como GUID para que no pueda inyectar
+        # separadores de ruta en las claves del registro y desviar otro CLSID del perfil.
+        $metadataGuid = [Guid]::Parse($clsidFromMetadata)
+        if ($metadataGuid -eq [Guid]::Empty) {
+            throw "$Path declara un GuidAttribute vacio para el ProgId '$ExpectedProgId'."
+        }
+        $clsidFromMetadata = "{" + $metadataGuid.ToString().ToUpper() + "}"
+    }
 
     if (-not $className) { $className = "AlphaPOS.VposConnector" }
     if (-not $version) { $version = $DeclaredAssemblyVersion }
@@ -159,19 +175,35 @@ function Get-RegisteredState {
 
     $progIdKey = "$Base\$ExpectedProgId\CLSID"
     if (-not (Test-Path $progIdKey)) {
-        return New-Object PSObject -Property @{ Base = $Base; Clsid = $null; CodeBase = $null }
+        return New-Object PSObject -Property @{
+            Base = $Base; Clsid = $null; CodeBase = $null; Class = $null; Assembly = $null; RuntimeVersion = $null
+        }
     }
 
     $clsid = (Get-ItemProperty -Path $progIdKey).'(default)'
     $codeBase = $null
+    $registeredClass = $null
+    $registeredAssembly = $null
+    $registeredRuntime = $null
     if ($clsid) {
         $inproc = "$Base\CLSID\$clsid\InprocServer32"
         if (Test-Path $inproc) {
-            $codeBase = (Get-ItemProperty -Path $inproc).CodeBase
+            $entry = Get-ItemProperty -Path $inproc
+            $codeBase = $entry.CodeBase
+            $registeredClass = $entry.Class
+            $registeredAssembly = $entry.Assembly
+            $registeredRuntime = $entry.RuntimeVersion
         }
     }
 
-    New-Object PSObject -Property @{ Base = $Base; Clsid = $clsid; CodeBase = $codeBase }
+    New-Object PSObject -Property @{
+        Base           = $Base
+        Clsid          = $clsid
+        CodeBase       = $codeBase
+        Class          = $registeredClass
+        Assembly       = $registeredAssembly
+        RuntimeVersion = $registeredRuntime
+    }
 }
 
 $identity = Read-ConnectorIdentity -Path $DllPath -ExpectedProgId $ProgId -DeclaredClsid $Clsid -DeclaredAssemblyVersion $AssemblyVersion
@@ -186,15 +218,26 @@ if ($Verify) {
     $mismatch = $false
     foreach ($base in $RegistryBases) {
         $state = Get-RegisteredState -Base $base -ExpectedProgId $ProgId
-        if ($state.Clsid -eq $identity.Clsid -and $state.CodeBase -eq $identity.CodeBase) {
+
+        # Se compara la entrada InprocServer32 completa: con CLSID y CodeBase correctos
+        # pero Assembly o Class desactualizados, la activacion COM igual puede fallar.
+        $drift = @()
+        if (-not $state.Clsid) { $drift += "sin ProgId registrado" }
+        else {
+            if ($state.Clsid -ne $identity.Clsid) { $drift += "CLSID=$($state.Clsid)" }
+            if ($state.CodeBase -ne $identity.CodeBase) { $drift += "CodeBase=$($state.CodeBase)" }
+            if ($state.Class -ne $identity.CodeClass) { $drift += "Class=$($state.Class)" }
+            if ($state.Assembly -ne $identity.Assembly) { $drift += "Assembly=$($state.Assembly)" }
+            if ($state.RuntimeVersion -ne $RuntimeVersion) { $drift += "RuntimeVersion=$($state.RuntimeVersion)" }
+        }
+
+        if ($drift.Count -eq 0) {
             Write-Host "[OK]       $base"
         }
         else {
             $mismatch = $true
-            $currentClsid = if ($state.Clsid) { $state.Clsid } else { "(sin ProgId)" }
-            $currentCode = if ($state.CodeBase) { $state.CodeBase } else { "(sin CodeBase)" }
             Write-Host "[DESACT.]  $base"
-            Write-Host "           actual : CLSID=$currentClsid CodeBase=$currentCode"
+            Write-Host "           actual : $($drift -join ' ')"
         }
     }
 
